@@ -17,7 +17,22 @@ cd fastscan && ./install.sh
 ```
 
 Le script gère Debian 12+, Ubuntu 22.04+, Fedora et Arch. FastScan apparaît ensuite
-dans le menu des applications. Sans installation : `python3 -m fastscan`.
+dans le menu des applications.
+
+### Essayer sans installer
+
+Rien à compiler : c'est du Python. PyQt6 et Pillow restent dans le dossier `.venv`.
+
+```bash
+python3 -m venv .venv && .venv/bin/pip install PyQt6 pillow
+```
+
+```bash
+XDG_CONFIG_HOME="$PWD/.config" .venv/bin/python -m fastscan
+```
+
+Il faut tout de même que `scanimage`, le pilote `hpaio` et `tesseract` soient présents
+sur le système.
 
 ## Utilisation
 

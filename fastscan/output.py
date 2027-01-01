@@ -18,7 +18,9 @@ def free_path(folder, name, extension):
 def save(image, dpi, folder, name, extension):
     data = io.BytesIO()
     if extension == "pdf":
-        image.save(data, "PDF", resolution=dpi, quality=88)
+        # `quality` ne vaut que pour le JPEG ; Pillow récent le refuse en noir et blanc.
+        options = {} if image.mode == "1" else {"quality": 88}
+        image.save(data, "PDF", resolution=dpi, **options)
     elif extension == "jpg":
         source = image.convert("L") if image.mode == "1" else image
         source.save(data, "JPEG", quality=90, dpi=(dpi, dpi))
