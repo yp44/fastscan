@@ -5,14 +5,19 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 
+def demo_mode():
+    return bool(os.environ.get("FASTSCAN_DEMO"))
+
+
 def config_path():
     base = os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config"
-    return Path(base) / "fastscan" / "config.json"
+    return Path(base) / "fastscan" / ("demo.json" if demo_mode() else "config.json")
 
 
 def default_folder():
     documents = Path.home() / "Documents"
-    return str(documents if documents.is_dir() else Path.home())
+    folder = documents if documents.is_dir() else Path.home()
+    return str(folder / "FastScan-demo" if demo_mode() else folder)
 
 
 @dataclass

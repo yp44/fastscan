@@ -74,6 +74,24 @@ FastScan ajoute `_2`, `_3`…
 Si la date est illisible, FastScan demande de la saisir. La lecture (Tesseract) est
 prévue pour du texte imprimé, pas pour l'écriture manuscrite.
 
+## Essayer sans scanner
+
+`--demo` remplace le scanner par un HP PSC 2355 virtuel. Chaque scan passe à une
+nouvelle feuille fictive, avec une autre date :
+
+```bash
+.venv/bin/python -m fastscan --demo
+```
+
+Avec vos propres images (JPEG, PNG…), une par feuille :
+
+```bash
+.venv/bin/python -m fastscan --demo page1.jpg page2.jpg
+```
+
+Les réglages de ce mode sont séparés, et les fichiers vont par défaut dans
+`Documents/FastScan-demo`. Tesseract reste nécessaire pour lire la date.
+
 ## Scanner non détecté
 
 ```bash

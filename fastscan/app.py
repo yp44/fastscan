@@ -1,4 +1,5 @@
 """Fenêtre principale et enchaînement des étapes."""
+import argparse
 import sys
 import threading
 from datetime import date
@@ -12,9 +13,9 @@ from PyQt6.QtWidgets import (QApplication, QButtonGroup, QComboBox, QFileDialog,
                              QFrame, QGroupBox, QHBoxLayout, QLabel, QLineEdit, QMainWindow,
                              QMessageBox, QProgressBar, QPushButton, QVBoxLayout, QWidget)
 
-from . import dates, output, scanner
+from . import dates, demo, output, scanner
 from .canvas import Canvas
-from .config import Config
+from .config import Config, demo_mode
 
 MODE_LABELS = {"color": "Couleur", "gray": "Niveaux de gris", "lineart": "Noir et blanc"}
 FORMAT_LABELS = {"pdf": "PDF", "jpg": "JPEG", "png": "PNG", "tif": "TIFF"}
@@ -65,7 +66,7 @@ def as_list(rect):
 class Window(QMainWindow):
     def __init__(self):
         super().__init__()
-        self.setWindowTitle("FastScan")
+        self.setWindowTitle("FastScan (scanner virtuel)" if demo_mode() else "FastScan")
         self.config = Config.load()
         self.state = State.START
         self.worker = None
@@ -691,7 +692,18 @@ class Window(QMainWindow):
 
 
 def main():
-    app = QApplication(sys.argv)
+    parser = argparse.ArgumentParser(prog="fastscan")
+    parser.add_argument("--demo", nargs="*", metavar="IMAGE",
+                        help="scanner virtuel, avec des feuilles fictives ou vos images")
+    options = parser.parse_args()
+    if options.demo is not None:
+        for image in options.demo:
+            try:
+                demo.Image.open(image).close()
+            except OSError:
+                parser.error(f"image illisible : {image}")
+        demo.install(options.demo)
+    app = QApplication(sys.argv[:1])
     app.setApplicationName("FastScan")
     app.setDesktopFileName("fastscan")
     app.setWindowIcon(QIcon.fromTheme("scanner"))

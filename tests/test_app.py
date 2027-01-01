@@ -16,6 +16,7 @@ from PyQt6.QtCore import QPoint, Qt  # noqa: E402
 from PyQt6.QtTest import QTest  # noqa: E402
 from PyQt6.QtWidgets import QApplication  # noqa: E402
 
+from fastscan import demo  # noqa: E402
 from fastscan.app import State, Window  # noqa: E402
 from fastscan.config import config_path  # noqa: E402
 
@@ -26,11 +27,12 @@ REAL_PATH = os.environ["PATH"]
 
 
 def setUpModule():
-    os.environ["PATH"] = f"{ROOT / 'tests/fake'}:{REAL_PATH}"
+    demo.install()
 
 
 def tearDownModule():
     os.environ["PATH"] = REAL_PATH
+    del os.environ["FASTSCAN_DEMO"]
 
 
 def make_page(path, day):
@@ -49,9 +51,9 @@ class Workflow(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.dir = Path(folder.name)
         os.environ["XDG_CONFIG_HOME"] = str(self.dir / "config")
-        os.environ["FAKE_PAGE"] = str(self.dir / "page.png")
-        os.environ["FAKE_DELAY"] = "0.02"
-        os.environ.pop("FAKE_ERROR", None)
+        os.environ["FASTSCAN_DEMO_IMAGES"] = str(self.dir / "page.png")
+        os.environ["FASTSCAN_DEMO_DELAY"] = "0.02"
+        os.environ.pop("FASTSCAN_DEMO_ERROR", None)
         make_page(self.dir / "page.png", "12/03/2024")
         config_path().parent.mkdir(parents=True)
         config_path().write_text(json.dumps({
@@ -163,12 +165,12 @@ class Workflow(unittest.TestCase):
 
     def test_cancel_and_discard(self):
         self.prepare()
-        os.environ["FAKE_DELAY"] = "1"
+        os.environ["FASTSCAN_DEMO_DELAY"] = "1"
         self.key(Key.Key_Space)
         self.wait(lambda: self.w.scan and self.w.scan._process)
         self.key(Key.Key_Escape)
         self.wait(lambda: self.w.state == State.READY)
-        os.environ["FAKE_DELAY"] = "0"
+        os.environ["FASTSCAN_DEMO_DELAY"] = "0"
         self.scan()
         self.key(Key.Key_Escape)
         self.assertEqual(self.w.state, State.PAGES)
@@ -186,18 +188,18 @@ class Workflow(unittest.TestCase):
         self.key(Key.Key_Escape)                          # retire la page 3
         self.assertEqual(len(self.w.result["pages"]), 2)
         # Annulation ou panne pendant une page : les précédentes sont gardées.
-        os.environ["FAKE_DELAY"] = "1"
+        os.environ["FASTSCAN_DEMO_DELAY"] = "1"
         self.key(Key.Key_Plus)
         self.wait(lambda: self.w.scan and self.w.scan._process)
         self.key(Key.Key_Escape)
         self.wait(lambda: self.w.state == State.PAGES)
-        os.environ["FAKE_ERROR"] = "1"
+        os.environ["FASTSCAN_DEMO_ERROR"] = "1"
         self.key(Key.Key_Plus)
         self.wait(lambda: self.w.state == State.PAGES)
         self.assertIn("injoignable", self.w.banner.text())
         self.assertEqual(len(self.w.result["pages"]), 2)
-        del os.environ["FAKE_ERROR"]
-        os.environ["FAKE_DELAY"] = "0"
+        del os.environ["FASTSCAN_DEMO_ERROR"]
+        os.environ["FASTSCAN_DEMO_DELAY"] = "0"
         # Page oubliée, ajoutée depuis l'écran du nom : le nom corrigé est conservé.
         self.space(State.REVIEW)
         self.w.name_edit.setFocus()
@@ -217,9 +219,19 @@ class Workflow(unittest.TestCase):
         self.space(State.REVIEW)
         self.assertEqual(self.w.name_edit.text(), "Facture 1999-01-01")
 
+    def test_example_pages(self):
+        """Feuilles fictives : l'aperçu n'avance pas, chaque scan passe à la suivante."""
+        os.environ["FASTSCAN_DEMO_IMAGES"] = ""
+        Path(os.environ["FASTSCAN_DEMO"], "feuille").unlink(missing_ok=True)
+        self.prepare()
+        for name in ("Facture 2024-03-12", "Facture 2024-04-18"):
+            self.scan()
+            self.assertEqual(self.w.name_edit.text(), name)
+            self.space(State.SAVED)
+
     def test_scanner_error(self):
         self.prepare()
-        os.environ["FAKE_ERROR"] = "1"
+        os.environ["FASTSCAN_DEMO_ERROR"] = "1"
         self.w.start_scan()
         self.wait(lambda: self.w.state == State.READY)
         self.assertIn("injoignable", self.w.banner.text())
