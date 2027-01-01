@@ -1,6 +1,7 @@
 """Lecture d'une date dans une image, et génération des noms de fichiers."""
 import difflib
 import io
+import os
 import re
 import subprocess
 import unicodedata
@@ -168,7 +169,9 @@ def _tesseract(image, psm, *extra):
     image.save(data, "PNG", dpi=(300, 300))
     result = subprocess.run(
         ["tesseract", "-", "-", "-l", _languages(), "--psm", str(psm), *extra],
-        input=data.getvalue(), capture_output=True, timeout=30)
+        input=data.getvalue(), capture_output=True, timeout=30,
+        # Sur une si petite image, plusieurs fils se gênent si la machine est chargée.
+        env={**os.environ, "OMP_THREAD_LIMIT": "1"})
     if result.returncode:
         raise RuntimeError(result.stderr.decode(errors="replace").strip()[-300:])
     return result.stdout.decode("utf-8", "replace").strip()
