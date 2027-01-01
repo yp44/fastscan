@@ -112,11 +112,30 @@ class Scanner(unittest.TestCase):
 class Output(unittest.TestCase):
     def test_all_formats_and_no_overwrite(self):
         with tempfile.TemporaryDirectory() as folder:
-            for extension in output.FORMATS:
+            for extension in ("pdf", "jpg", "png", "tif"):
                 for mode in ("1", "L", "RGB"):
-                    output.save(Image.new(mode, (300, 200)), 300, folder, "a", extension)
+                    output.save([Image.new(mode, (300, 200))], 300, folder, "a", extension)
                 names = {p.name for p in Path(folder).glob(f"*.{extension}")}
                 self.assertEqual(names, {f"a{s}.{extension}" for s in ("", "_2", "_3")})
+
+    def test_multipage(self):
+        with tempfile.TemporaryDirectory() as folder:
+            for mode in ("1", "L", "RGB"):
+                def pages(count=3):
+                    return [Image.new(mode, (300, 200 + 10 * i)) for i in range(count)]
+                [pdf] = output.save(pages(), 300, folder, mode, "pdf")
+                self.assertEqual(pdf.read_bytes().count(b"/MediaBox"), 3)
+                [tif] = output.save(pages(), 300, folder, mode, "tif")
+                with Image.open(tif) as image:
+                    self.assertEqual(image.n_frames, 3)
+                    for i in range(3):
+                        image.seek(i)
+                        self.assertEqual(image.size, (300, 200 + 10 * i))
+                        self.assertEqual(round(image.info["dpi"][0]), 300)
+                names = [p.name for p in output.save(pages(), 300, folder, mode, "jpg")]
+                self.assertEqual(names, [f"{mode}_p{i}.jpg" for i in (1, 2, 3)])
+                names = [p.name for p in output.save(pages(2), 300, folder, mode, "jpg")]
+                self.assertEqual(names, [f"{mode}_2_p1.jpg", f"{mode}_2_p2.jpg"])
 
 
 if __name__ == "__main__":

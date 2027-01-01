@@ -26,6 +26,7 @@ class State(Enum):
     PREVIEWING = auto()
     READY = auto()       # (A) zones à régler, prêt à scanner
     SCANNING = auto()
+    PAGES = auto()       # page scannée : en ajouter une autre ?
     REVIEW = auto()      # nom proposé, en attente d'enregistrement
     SAVED = auto()
 
@@ -134,6 +135,16 @@ class Window(QMainWindow):
         form.addRow("", self.example)
         form.addRow("Dossier", self.folder)
 
+        # Ajout de pages
+        self.pages_box = QGroupBox("Pages du document")
+        pages_layout = QVBoxLayout(self.pages_box)
+        self.pages_label = QLabel(wordWrap=True)
+        self.add_button = QPushButton("Ajouter une page  (+)", clicked=self.add_page)
+        self.next_button = QPushButton("Document complet  (Espace)", clicked=self.finish_pages)
+        self.remove_button = QPushButton(clicked=self.escape)
+        for widget in (self.pages_label, self.add_button, self.next_button, self.remove_button):
+            pages_layout.addWidget(widget)
+
         # Vérification avant enregistrement
         self.review = QGroupBox("Enregistrer ce document")
         layout = QVBoxLayout(self.review)
@@ -148,7 +159,7 @@ class Window(QMainWindow):
             edit.returnPressed.connect(self.canvas.setFocus)
         self.target = QLabel(wordWrap=True, textFormat=Qt.TextFormat.PlainText)
         self.save_button = QPushButton("Enregistrer  (Espace)", clicked=self.save)
-        self.discard_button = QPushButton("Abandonner ce scan  (Échap)", clicked=self.escape)
+        self.discard_button = QPushButton("Revenir aux pages  (Échap)", clicked=self.escape)
         for widget in (self.date_image, self.date_status, QLabel("Date"), self.date_edit,
                        QLabel("Nom du fichier"), self.name_edit, self.target,
                        self.save_button, self.discard_button):
@@ -160,6 +171,7 @@ class Window(QMainWindow):
         column.setContentsMargins(0, 0, 0, 0)
         column.addWidget(self.preview_button)
         column.addLayout(tool_row)
+        column.addWidget(self.pages_box)
         column.addWidget(self.review)
         column.addWidget(self.settings)
         column.addStretch(1)
@@ -280,7 +292,7 @@ class Window(QMainWindow):
         self.progress.setValue(percent)
 
     def detect(self):
-        if self.worker or self.state == State.REVIEW:
+        if self.worker or self.result:
             return
 
         def work(_):
@@ -335,7 +347,7 @@ class Window(QMainWindow):
         self._enable()
 
     def preview(self):
-        if self.worker or self.state == State.REVIEW:
+        if self.worker or self.result:
             return
         if not self.config.device:
             self.detect()
@@ -386,7 +398,7 @@ class Window(QMainWindow):
 
         def work(worker):
             image = scan.run(worker.progress.emit)
-            result = {"image": scanner.crop_mm(image, area, doc, scan.dpi),
+            result = {"pages": [scanner.crop_mm(image, area, doc, scan.dpi)],
                       "dpi": scan.dpi, "doc": doc, "crop": None, "date": None,
                       "sure": False, "text": "", "error": ""}
             if with_date:
@@ -402,6 +414,49 @@ class Window(QMainWindow):
             return result
         self._run(work, self._scanned, lambda error: self._scan_failed(error, previous))
 
+    def add_page(self):
+        """Scanne une page de plus : même zone et mêmes réglages, sans lire de date."""
+        if self.worker or self.state not in (State.PAGES, State.REVIEW):
+            return
+        c, doc = self.config, self.result["doc"]
+        self.scan = scan = scanner.Scan(c.device, c.caps, self.result["dpi"], c.mode, doc)
+        previous = self.state
+        self._set_state(State.SCANNING)
+
+        def done(image):
+            self.result["pages"].append(image)
+            self._set_state(State.PAGES)
+        self._run(lambda worker: scan.run(worker.progress.emit), done,
+                  lambda error: self._scan_failed(error, previous))
+
+    def finish_pages(self):
+        if self.worker or self.state != State.PAGES:
+            return
+        self._set_state(State.REVIEW)
+        if self.result["crop"] is not None and not self._name():
+            self.date_edit.setFocus()
+
+    def _show_page(self, index):
+        self.canvas.set_image(to_pixmap(self.result["pages"][index]),
+                              QRectF(*self.result["doc"]), zoom=True)
+
+    def _show_pages(self):
+        r, count = self.result, len(self.result["pages"])
+        self._show_page(-1)
+        self.pages_label.setText(f"<b>{count} page{'s' if count > 1 else ''}</b>"
+                                 f"{' (la dernière est affichée)' if count > 1 else ''}")
+        self.remove_button.setText("Retirer cette page  (Échap)" if count > 1
+                                   else "Abandonner ce document  (Échap)")
+        if r["crop"] is None:
+            read = ""
+        elif self.date:
+            read = f" · date : {dates.format_date(self.date, '%d %B %Y')}"
+            read += "" if r["sure"] else " (à vérifier)"
+        else:
+            read = " · date non reconnue, à saisir ensuite"
+        self._message(f"Page {count} scannée{read}<br>Une autre page ?  <b>+</b> : la scanner"
+                      "   ·   <b>Espace</b> : document complet", "ok")
+
     def _scan_failed(self, error, previous):
         self._set_state(previous)
         if not isinstance(error, scanner.Cancelled):
@@ -412,7 +467,6 @@ class Window(QMainWindow):
         self.result = result
         self.date = result["date"]
         self.name_edited = False
-        self.canvas.set_image(to_pixmap(result["image"]), QRectF(*result["doc"]), zoom=True)
         with_date = result["crop"] is not None
         self.date_image.setVisible(with_date)
         self.date_edit.setEnabled(with_date)
@@ -422,9 +476,7 @@ class Window(QMainWindow):
             self.date_image.setPixmap(to_pixmap(result["crop"]).scaled(
                 310, 80, Qt.AspectRatioMode.KeepAspectRatio,
                 Qt.TransformationMode.SmoothTransformation))
-        self._set_state(State.REVIEW)
-        if with_date and not self.date:
-            self.date_edit.setFocus()
+        self._set_state(State.PAGES)
 
     def _date_typed(self, text):
         self.date = dates.parse_typed(text, self.config.date_format)
@@ -464,14 +516,23 @@ class Window(QMainWindow):
             self.name_edit.setText(name)
         self.save_button.setEnabled(bool(name))
         if name:
-            path = output.free_path(self.config.folder, name, self.config.file_format)
-            extra = " (un fichier de ce nom existe déjà)" if path.stem != name else ""
-            self.target.setText(f"→ {path.name}{extra}")
-            self._message(f"<b>{escape(path.name)}</b><br>Espace : enregistrer   ·   "
-                          "Échap : abandonner", "warn" if self.date and not r["sure"] else "ok")
+            count = len(r["pages"])
+            paths = output.free_paths(self.config.folder, name, self.config.file_format, count)
+            wanted = {name, f"{name}_p1"}
+            extra = "" if paths[0].stem in wanted else " (un fichier de ce nom existe déjà)"
+            label = self._label(paths)
+            self.target.setText(f"→ {label}{extra}")
+            pages = f" ({count} pages)" if count > 1 else ""
+            self._message(f"<b>{escape(label)}</b>{pages}<br>Espace : enregistrer   ·   "
+                          "Échap : revenir aux pages",
+                          "warn" if self.date and not r["sure"] else "ok")
         else:
             self.target.setText("")
             self._message("Saisissez la date (ou le nom), puis Entrée et Espace", "error")
+
+    @staticmethod
+    def _label(paths):
+        return paths[0].name + (f" … {paths[-1].name}" if len(paths) > 1 else "")
 
     def save(self):
         name = self._name()
@@ -482,7 +543,7 @@ class Window(QMainWindow):
             return
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            path = output.save(self.result["image"], self.result["dpi"],
+            paths = output.save(self.result["pages"], self.result["dpi"],
                                self.config.folder, name, self.config.file_format)
         except (OSError, ValueError) as error:
             self._message(f"Enregistrement impossible : {error}", "error")
@@ -490,7 +551,7 @@ class Window(QMainWindow):
         finally:
             QApplication.restoreOverrideCursor()
         self.result = None
-        self.saved_path = path
+        self.saved_label = self._label(paths)
         self._set_state(State.SAVED)
 
     # --- enchaînement --------------------------------------------------------
@@ -501,6 +562,8 @@ class Window(QMainWindow):
             self.preview()
         elif self.state in (State.READY, State.SAVED):
             self.start_scan()
+        elif self.state == State.PAGES:
+            self.finish_pages()
         elif self.state == State.REVIEW:
             self.save()
 
@@ -509,8 +572,14 @@ class Window(QMainWindow):
             self._message("Annulation…")
             self.scan.cancel()
         elif self.state == State.REVIEW:
-            self.result = None
-            self._set_state(State.READY)
+            self._set_state(State.PAGES)
+        elif self.state == State.PAGES:
+            self.result["pages"].pop()
+            if self.result["pages"]:
+                self._set_state(State.PAGES)
+            else:
+                self.result = None
+                self._set_state(State.READY)
 
     def _set_state(self, state):
         self.state = state
@@ -518,8 +587,9 @@ class Window(QMainWindow):
         self.progress.setRange(0, 0 if busy else 100)
         self.progress.setValue(0)
         self.review.setVisible(state == State.REVIEW)
-        self.settings.setVisible(state != State.REVIEW)
-        if state != State.REVIEW:
+        self.pages_box.setVisible(state == State.PAGES)
+        self.settings.setVisible(self.result is None)
+        if self.result is None:
             self.canvas.zoom_out()
         self.canvas.placeholder = ("Posez la feuille sur la vitre,\n"
                                    "puis appuyez sur Espace pour l'aperçu")
@@ -530,7 +600,10 @@ class Window(QMainWindow):
             self._message("Aperçu en cours…   (Échap : annuler)")
         elif state == State.SCANNING:
             self._message("Scan en cours…   (Échap : annuler)")
+        elif state == State.PAGES:
+            self._show_pages()
         elif state == State.REVIEW:
+            self._show_page(0)
             self._show_review()
         else:
             self._show_ready_message()
@@ -538,7 +611,7 @@ class Window(QMainWindow):
 
     def _show_ready_message(self):
         if self.state == State.SAVED:
-            self._message(f"Enregistré : <b>{escape(self.saved_path.name)}</b><br>Posez la feuille "
+            self._message(f"Enregistré : <b>{escape(self.saved_label)}</b><br>Posez la feuille "
                           "suivante, puis <b>Espace</b> pour relancer un scan", "ok")
         elif missing := self._missing():
             self._message(missing)
@@ -549,7 +622,7 @@ class Window(QMainWindow):
         idle = self.worker is None and self.state not in (State.PREVIEWING, State.SCANNING)
         editing = idle and self.state in (State.READY, State.SAVED)
         self.settings.setEnabled(idle)
-        self.preview_button.setEnabled(idle and self.state != State.REVIEW)
+        self.preview_button.setEnabled(idle and self.result is None)
         self.doc_button.setEnabled(editing)
         self.date_button.setEnabled(editing)
         self.canvas.editable = editing
@@ -591,6 +664,12 @@ class Window(QMainWindow):
             if not event.isAutoRepeat():
                 self.space()
             return True
+        # « = » compris : c'est la touche « + » sans Maj sur un clavier français.
+        if (event.key() in (Qt.Key.Key_Plus, Qt.Key.Key_Equal) and self.result
+                and not isinstance(focus, QLineEdit)):
+            if not event.isAutoRepeat():
+                self.add_page()
+            return True
         if event.key() == Qt.Key.Key_Escape:
             if isinstance(focus, QLineEdit) and self.state != State.REVIEW:
                 self.canvas.setFocus()
@@ -600,7 +679,7 @@ class Window(QMainWindow):
         return False
 
     def closeEvent(self, event):
-        if self.state == State.REVIEW:
+        if self.result:
             answer = QMessageBox.question(self, "FastScan",
                                           "Le document scanné n'est pas enregistré. Quitter ?")
             if answer != QMessageBox.StandardButton.Yes:

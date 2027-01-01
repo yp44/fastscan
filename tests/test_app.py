@@ -84,6 +84,15 @@ class Workflow(unittest.TestCase):
         self.key(Key.Key_Space)
         self.wait(lambda: self.w.state == state)
 
+    def scan(self):
+        """Scan d'une page unique, jusqu'au nom proposé."""
+        self.space(State.PAGES)
+        self.space(State.REVIEW)
+
+    def plus(self, count, key=Key.Key_Plus):
+        self.key(key)
+        self.wait(lambda: self.w.state == State.PAGES and len(self.w.result["pages"]) == count)
+
     def drag(self, x1, y1, x2, y2):
         k, ox, oy = self.w.canvas._geometry()
         a, b = (QPoint(round(x * k + ox), round(y * k + oy)) for x, y in ((x1, y1), (x2, y2)))
@@ -108,17 +117,17 @@ class Workflow(unittest.TestCase):
         self.shot("1-depart")
         self.prepare()
         self.shot("2-zones")
-        self.space(State.REVIEW)
+        self.scan()
         self.shot("3-verification")
         self.assertEqual(self.w.name_edit.text(), "Facture 2024-03-12")
         self.space(State.SAVED)
         self.shot("4-enregistre")
         # Feuille suivante : mêmes zones, autre date.
         make_page(self.dir / "page.png", "05/11/2023")
-        self.space(State.REVIEW)
+        self.scan()
         self.space(State.SAVED)
         # Même date : pas d'écrasement.
-        self.space(State.REVIEW)
+        self.scan()
         self.space(State.SAVED)
         self.assertEqual(self.files(), ["Facture 2023-11-05.pdf", "Facture 2023-11-05_2.pdf",
                                         "Facture 2024-03-12.pdf"])
@@ -129,12 +138,12 @@ class Workflow(unittest.TestCase):
         self.open()
         self.assertEqual(self.w.config.doc_zone, zone)
         self.space(State.READY)
-        self.space(State.REVIEW)
+        self.scan()
 
     def test_unreadable_date_is_typed(self):
         make_page(self.dir / "page.png", "")
         self.prepare()
-        self.space(State.REVIEW)
+        self.scan()
         self.assertTrue(self.w.date_edit.hasFocus())
         self.shot("5-date-illisible")
         self.w.save()
@@ -160,10 +169,53 @@ class Workflow(unittest.TestCase):
         self.key(Key.Key_Escape)
         self.wait(lambda: self.w.state == State.READY)
         os.environ["FAKE_DELAY"] = "0"
-        self.space(State.REVIEW)
+        self.scan()
+        self.key(Key.Key_Escape)
+        self.assertEqual(self.w.state, State.PAGES)
         self.key(Key.Key_Escape)
         self.assertEqual(self.w.state, State.READY)
         self.assertEqual(self.files(), [])
+
+    def test_several_pages(self):
+        self.prepare()
+        self.space(State.PAGES)
+        make_page(self.dir / "page.png", "01/01/1999")   # ne doit pas changer la date
+        self.plus(2)
+        self.plus(3, Key.Key_Equal)
+        self.shot("6-pages")
+        self.key(Key.Key_Escape)                          # retire la page 3
+        self.assertEqual(len(self.w.result["pages"]), 2)
+        # Annulation ou panne pendant une page : les précédentes sont gardées.
+        os.environ["FAKE_DELAY"] = "1"
+        self.key(Key.Key_Plus)
+        self.wait(lambda: self.w.scan and self.w.scan._process)
+        self.key(Key.Key_Escape)
+        self.wait(lambda: self.w.state == State.PAGES)
+        os.environ["FAKE_ERROR"] = "1"
+        self.key(Key.Key_Plus)
+        self.wait(lambda: self.w.state == State.PAGES)
+        self.assertIn("injoignable", self.w.banner.text())
+        self.assertEqual(len(self.w.result["pages"]), 2)
+        del os.environ["FAKE_ERROR"]
+        os.environ["FAKE_DELAY"] = "0"
+        # Page oubliée, ajoutée depuis l'écran du nom : le nom corrigé est conservé.
+        self.space(State.REVIEW)
+        self.w.name_edit.setFocus()
+        self.w.name_edit.end(False)
+        QTest.keyClicks(self.w.name_edit, " a+b")
+        self.key(Key.Key_Return)
+        self.plus(3)
+        self.space(State.REVIEW)
+        self.shot("7-nom")
+        self.space(State.SAVED)
+        self.assertEqual(self.files(), ["Facture 2024-03-12 a+b.pdf"])
+        pdf = (self.dir / "out" / self.files()[0]).read_bytes()
+        self.assertEqual(pdf.count(b"/MediaBox"), 3)
+        # Le document suivant repart de zéro.
+        self.space(State.PAGES)
+        self.assertEqual(len(self.w.result["pages"]), 1)
+        self.space(State.REVIEW)
+        self.assertEqual(self.w.name_edit.text(), "Facture 1999-01-01")
 
     def test_scanner_error(self):
         self.prepare()

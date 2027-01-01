@@ -38,13 +38,19 @@ sur le système.
 
 1. Posez la feuille, appuyez sur **Espace** : aperçu rapide.
 2. Tracez à la souris la zone du document, puis celle de la date.
-3. **Espace** : scan à la résolution choisie, lecture de la date, nom proposé.
-4. **Espace** : enregistrement. Posez la feuille suivante et reprenez en 3.
+3. **Espace** : scan à la résolution choisie, lecture de la date.
+4. Autre page ? Posez-la et appuyez sur **+**, autant de fois que nécessaire.
+   Sinon, **Espace**.
+5. Vérifiez le nom proposé, puis **Espace** : enregistrement. Posez le document suivant et reprenez en 3.
+
+La date est lue sur la première page. En PDF et TIFF, les pages forment un seul
+fichier ; en JPEG et PNG, FastScan crée `nom_p1`, `nom_p2`…
 
 | Touche | Effet |
 |---|---|
 | Espace | étape suivante |
-| Échap | annule le scan en cours, ou abandonne le document proposé |
+| + | ajoute une page au document |
+| Échap | annule le scan en cours, retire la dernière page, ou revient en arrière |
 | F5 | nouvel aperçu, pour ajuster les zones |
 | Entrée | termine la saisie dans un champ (Espace y écrit une espace) |
 
